@@ -29,4 +29,4 @@ if [ -n "$APP_ID" ]; then
     steam -silent "steam://rungameid/$APP_ID"
 fi
 exec "$SCRIPT_DIR/prism-headless-steam.sh" \
-  steam -gamepadui -steamos3 -steampal -steamdeck
+  steam -gamepadui -steampal

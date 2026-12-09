@@ -333,7 +333,7 @@ env \
   WAYLAND_DISPLAY=wayland-7 \
   DISPLAY=:9 \
   "$SOURCE_DIR/contrib/virtual-session/prism-headless-steam-session.sh"
-printf '%s\n' '-gamepadui' '-steamos3' '-steampal' '-steamdeck' |
+printf '%s\n' '-gamepadui' '-steampal' |
   cmp -s - "$STEAM_TEST_ARGS"
 
 HEADLESS_START="$SOURCE_DIR/contrib/virtual-session/prism-headless-start.sh"
