@@ -121,21 +121,40 @@ fi
 # start (after the moves above); keep putting the default back on the session
 # sink and moving stray streams onto it. Runs until teardown removes the
 # capture override, then exits.
+#
+# `pactl list sink-inputs` reports each stream's sink by index, so streams are
+# compared against the session sink's index, not its name. A stream that keeps
+# leaving the session sink (an app pinned to a specific output) is moved at
+# most PRISM_VIRTUAL_ROUTE_ATTEMPTS times and then left alone, instead of
+# being fought over every cycle.
+ROUTE_ATTEMPTS="${PRISM_VIRTUAL_ROUTE_ATTEMPTS:-3}"
+WATCHDOG_INTERVAL="${PRISM_VIRTUAL_WATCHDOG_INTERVAL:-2}"
+declare -A ROUTE_COUNT=()
 while [ -f "$OVERRIDE_FILE" ]; do
   cur="$(pactl get-default-sink 2>/dev/null || true)"
   if [ "$cur" != "$SESSION_SINK" ]; then
     pactl set-default-sink "$SESSION_SINK" 2>/dev/null || true
   fi
-  pactl list sink-inputs 2>/dev/null | awk '
-    /^Sink Input #/ { idx = substr($3, 2) }
-    /^[[:space:]]*Sink: / { sink = $2 }
-    /application.process.id = / { print idx, sink }
-  ' | while read -r input_id cur_sink; do
-    [ "$cur_sink" = "$SESSION_SINK" ] && continue
-    if pactl move-sink-input "$input_id" "$SESSION_SINK" 2>/dev/null; then
-      echo "routed sink-input $input_id to $SESSION_SINK"
-    fi
-  done
-  sleep 2
+  session_index="$(pactl list short sinks 2>/dev/null |
+    awk -v name="$SESSION_SINK" '$2 == name { print $1; exit }')"
+  if [ -n "$session_index" ]; then
+    while read -r input_id cur_sink; do
+      [ "$cur_sink" = "$session_index" ] && continue
+      count="${ROUTE_COUNT[$input_id]:-0}"
+      [ "$count" -ge "$ROUTE_ATTEMPTS" ] && continue
+      ROUTE_COUNT[$input_id]=$((count + 1))
+      if [ "$((count + 1))" -ge "$ROUTE_ATTEMPTS" ]; then
+        echo "sink-input $input_id keeps leaving $SESSION_SINK; last attempt, then leaving it alone"
+      fi
+      if pactl move-sink-input "$input_id" "$SESSION_SINK" 2>/dev/null; then
+        echo "routed sink-input $input_id to $SESSION_SINK"
+      fi
+    done < <(pactl list sink-inputs 2>/dev/null | awk '
+      /^Sink Input #/ { idx = substr($3, 2) }
+      /^[[:space:]]*Sink: / { sink = $2 }
+      /application.process.id = / { print idx, sink }
+    ')
+  fi
+  sleep "$WATCHDOG_INTERVAL"
 done
 echo "capture override gone; virtual audio guard exiting"
